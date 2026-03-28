@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>NSILULU BUSINESS</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+body { margin:0; font-family:'Segoe UI', Arial, sans-serif; background:#0f172a; color:white; }
+.header { background: linear-gradient(90deg, #f59e0b,#fbbf24); padding:25px; text-align:center; font-size:28px; font-weight:bold; box-shadow:0 4px 6px rgba(0,0,0,0.3);}
+.container{padding:20px; max-width:1200px; margin:auto;}
+.card{background:#1e293b; padding:20px; margin:15px 0; border-radius:15px; box-shadow:0 2px 10px rgba(0,0,0,0.5);}
+input,select{padding:12px; margin:5px 0; border:none; border-radius:8px; font-size:14px; width:180px;}
+button{padding:10px 18px; margin:5px 5px 5px 0; border:none; border-radius:8px; cursor:pointer; font-weight:bold; transition:0.3s;}
+button:hover{opacity:0.85;}
+button.save{background:#f59e0b;color:white;}
+button.delete{background:#ef4444;color:white;}
+button.edit{background:#3b82f6;color:white;}
+button.export{background:#10b981;color:white;}
+.stats{display:flex; justify-content:space-between; flex-wrap:wrap; font-size:16px; gap:15px;}
+table{width:100%; border-collapse:collapse; font-size:14px; border-radius:10px; overflow:hidden; background:#111827;}
+th,td{padding:12px 10px; text-align:center;}
+th{background:#1e40af; color:white;}
+tr:nth-child(even){background:#1f2937;}
+tr:hover{background:#374151; transition:0.3s;}
+canvas{background:white; border-radius:12px; margin-top:20px; max-height:400px;}
+@media(max-width:800px){.stats{flex-direction:column; align-items:flex-start;} input,select{width:100%;}}
+</style>
+</head>
+<body>
+
+<div class="header">NSILULU BUSINESS PRO MAX+</div>
+<div class="container">
+
+<!-- FORMULAIRE AJOUT / MODIF -->
+<div class="card">
+<h3>Ajouter / Modifier une vente</h3>
+<div style="display:flex; flex-wrap:wrap; gap:10px;">
+<select id="name">
+<option value="">Choisir réseau</option>
+<option>Airtel</option>
+<option>Vodacom</option>
+<option>Orange</option>
+<option>Africell</option>
+</select>
+<input type="number" id="start" placeholder="Stock initial">
+<input type="number" id="sold" placeholder="Unités vendues">
+<input type="number" id="end" placeholder="Stock restant" readonly>
+<input type="number" id="price" placeholder="Prix/unité">
+<input type="number" id="cost" placeholder="Dépenses">
+<input type="number" id="unitPrice" placeholder="Prix réel/unité" readonly>
+<button class="save" onclick="addSale()">Valider</button>
+<button onclick="resetForm()">Annuler</button>
+<button class="export" onclick="exportCSV()">Exporter CSV</button>
+</div>
+</div>
+
+<!-- FILTRES -->
+<div class="card">
+<h3>Filtres</h3>
+<div style="display:flex; flex-wrap:wrap; gap:10px;">
+<select id="filterNetwork">
+<option value="">Tous les réseaux</option>
+<option>Airtel</option>
+<option>Vodacom</option>
+<option>Orange</option>
+<option>Africell</option>
+</select>
+<input type="date" id="filterStart">
+<input type="date" id="filterEnd">
+<button class="save" onclick="render()">Appliquer</button>
+</div>
+</div>
+
+<!-- STATS -->
+<div class="card stats">
+<div>Total Unités Vendues: <span id="totalUnits">0</span></div>
+<div>Total Argent Vendu: <span id="totalMoney">0</span></div>
+<div>Total Dépenses: <span id="totalCost">0</span></div>
+<div>Total Bénéfices: <span id="totalProfit">0</span></div>
+<div>🏆 Top Vendeur: <span id="best">-</span></div>
+<div>📊 Meilleur Réseau: <span id="topNetwork">-</span></div>
+</div>
+
+<!-- HISTORIQUE PROFESSIONNEL -->
+<div class="card">
+<h3>Historique des ventes</h3>
+<table>
+<thead>
+<tr>
+<th>Réseau</th>
+<th>Vendu</th>
+<th>Stock Restant</th>
+<th>Prix Total</th>
+<th>Prix/unité</th>
+<th>Dépenses</th>
+<th>Bénéfice</th>
+<th>Date</th>
+<th>Actions</th>
+</tr>
+</thead>
+<tbody id="history"></tbody>
+</table>
+</div>
+
+<!-- GRAPHIQUES -->
+<div class="card">
+<h3>Graphiques des ventes</h3>
+<canvas id="barChart"></canvas>
+<canvas id="pieChart"></canvas>
+</div>
+
+</div>
+
+<script>
+// ===== VARIABLES =====
+let sales = JSON.parse(localStorage.getItem("sales")) || [];
+let editId = null;
+const networkColors = { Airtel:"#f59e0b", Vodacom:"#3b82f6", Orange:"#ef4444", Africell:"#10b981" };
+
+// ===== CALCUL STOCK / PRIX =====
+function updateFields(){
+    let start = Number(document.getElementById("start").value);
+    let sold = Number(document.getElementById("sold").value);
+    let price = Number(document.getElementById("price").value);
+    if(!isNaN(start) && !isNaN(sold)) document.getElementById("end").value = start-sold;
+    if(sold>0 && !isNaN(price)) document.getElementById("unitPrice").value = price.toFixed(2);
+}
+["start","sold","price"].forEach(id=>document.getElementById(id).addEventListener("input",updateFields));
+
+// ===== AJOUT / MODIFICATION =====
+function addSale(){
+    let name=document.getElementById("name").value;
+    let start=Number(document.getElementById("start").value);
+    let sold=Number(document.getElementById("sold").value);
+    let end=Number(document.getElementById("end").value);
+    let price=Number(document.getElementById("price").value);
+    let cost=Number(document.getElementById("cost").value);
+    let unitPrice=sold>0 ? price : 0;
+    let money=sold*price;
+    let profit=money-cost;
+
+    if(!name || start<=0 || sold<0 || end<0 || price<0 || cost<0){alert("Remplis correctement !"); return;}
+    if(sold+end !== start){alert("Vérifie unités vendues et stock restant !"); return;}
+    if(end<=5){alert("⚠️ Stock faible pour "+name+" !");}
+
+    let date=new Date().toISOString();
+
+    if(editId){
+        let index=sales.findIndex(s=>s.id===editId);
+        if(index!==-1) sales[index]={id:editId,name,sold,end,price,unitPrice,cost,money,profit,date};
+        editId=null;
+    } else {
+        let id=Date.now();
+        sales.push({id,name,sold,end,price,unitPrice,cost,money,profit,date});
+    }
+    localStorage.setItem("sales",JSON.stringify(sales));
+    render();
+    resetForm();
+}
+
+// ===== RESET FORM =====
+function resetForm(){
+    ["name","start","sold","end","price","cost","unitPrice"].forEach(id=>document.getElementById(id).value="");
+    editId=null;
+}
+
+// ===== SUPPRIMER =====
+function del(id){ if(confirm("Supprimer cette vente ?")){ sales=sales.filter(s=>s.id!==id); localStorage.setItem("sales",JSON.stringify(sales)); render(); }}
+
+// ===== MODIFIER =====
+function editSale(id){
+    let s=sales.find(s=>s.id===id); if(!s) return;
+    document.getElementById("name").value=s.name;
+    document.getElementById("start").value=s.sold+s.end;
+    document.getElementById("sold").value=s.sold;
+    document.getElementById("end").value=s.end;
+    document.getElementById("price").value=s.price;
+    document.getElementById("cost").value=s.cost;
+    document.getElementById("unitPrice").value=s.unitPrice;
+    editId=id;
+}
+
+// ===== RENDER HISTORIQUE =====
+function render(){
+    let filterNetwork=document.getElementById("filterNetwork").value;
+    let filterStart=document.getElementById("filterStart").value;
+    let filterEnd=document.getElementById("filterEnd").value;
+    let filtered=sales.filter(s=>{
+        let pass=true;
+        if(filterNetwork) pass=pass && s.name===filterNetwork;
+        if(filterStart) pass=pass && s.date>=filterStart;
+        if(filterEnd) pass=pass && s.date<=filterEnd+"T23:59:59";
+        return pass;
+    });
+
+    let totalUnits=0,totalMoney=0,totalCost=0,totalProfit=0,html="",networks={};
+    filtered.forEach(s=>{
+        totalUnits+=s.sold; totalMoney+=s.money; totalCost+=s.cost; totalProfit+=s.profit;
+        networks[s.name]=(networks[s.name]||0)+s.money;
+
+        html+=`<tr>
+        <td>${s.name}</td><td>${s.sold}</td><td>${s.end}</td>
+        <td>${s.money}</td><td>${s.unitPrice.toFixed(2)}</td>
+        <td>${s.cost}</td><td>${s.profit}</td><td>${new Date(s.date).toLocaleString()}</td>
+        <td><button class="edit" onclick="editSale(${s.id})">✏️</button>
+        <button class="delete" onclick="del(${s.id})">❌</button></td>
+        </tr>`;
+    });
+
+    document.getElementById("history").innerHTML=html;
+    document.getElementById("totalUnits").innerText=totalUnits;
+    document.getElementById("totalMoney").innerText=totalMoney;
+    document.getElementById("totalCost").innerText=totalCost;
+    document.getElementById("totalProfit").innerText=totalProfit;
+
+    let best="Aucun", max=0, topNetwork="Aucun", maxNet=0;
+    for(let n in networks){ if(networks[n]>max){max=networks[n]; best=n;} if(networks[n]>maxNet){maxNet=networks[n]; topNetwork=n;}}
+    document.getElementById("best").innerText=best+" ("+max+")";
+    document.getElementById("topNetwork").innerText=topNetwork+" ("+maxNet+")";
+
+    updateCharts(networks);
+}
+
+// ===== GRAPHIQUES =====
+let bar=new Chart(document.getElementById("barChart"),{type:"bar",data:{labels:[],datasets:[{label:"Ventes en $",data:[],backgroundColor:"#f59e0b"}]},options:{responsive:true,maintainAspectRatio:false}});
+let pie=new Chart(document.getElementById("pieChart"),{type:"pie",data:{labels:[],datasets:[{data:[],backgroundColor:[]} ]},options:{responsive:true,maintainAspectRatio:false}});
+function updateCharts(networks){
+    let labels=Object.keys(networks),data=Object.values(networks);
+    let colors=labels.map(l=>networkColors[l]||"#"+Math.floor(Math.random()*16777215).toString(16));
+    bar.data.labels=labels; bar.data.datasets[0].data=data; bar.update();
+    pie.data.labels=labels; pie.data.datasets[0].data=data; pie.data.datasets[0].backgroundColor=colors; pie.update();
+}
+
+// ===== EXPORT CSV =====
+function exportCSV(){
+    let filterNetwork=document.getElementById("filterNetwork").value;
+    let filterStart=document.getElementById("filterStart").value;
+    let filterEnd=document.getElementById("filterEnd").value;
+    let filtered=sales.filter(s=>{
+        let pass=true;
+        if(filterNetwork) pass=pass && s.name===filterNetwork;
+        if(filterStart) pass=pass && s.date>=filterStart;
+        if(filterEnd) pass=pass && s.date<=filterEnd+"T23:59:59";
+        return pass;
+    });
+
+    if(filtered.length===0){alert("Aucune vente à exporter !"); return;}
+    let csv="Réseau,Vendu,Stock Restant,Prix Total,Prix/unité,Dépenses,Bénéfice,Date\n";
+    filtered.forEach(s=>{csv+=`${s.name},${s.sold},${s.end},${s.money},${s.unitPrice},${s.cost},${s.profit},${new Date(s.date).toLocaleString()}\n`;});
+    let blob=new Blob([csv],{type:"text/csv"});
+    let url=URL.createObjectURL(blob);
+    let a=document.createElement("a"); a.href=url; a.download="historique_ventes.csv"; a.click(); URL.revokeObjectURL(url);
+}
+
+render();
+</script>
+</body>
+</html>
